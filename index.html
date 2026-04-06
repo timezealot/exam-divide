@@ -1,0 +1,765 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>시험지 문제 분류기</title>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
+<link href="https://fonts.googleapis.com/css2?family=Noto+Sans+KR:wght@300;400;500;700&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
+<style>
+  :root {
+    --bg: #0f1117;
+    --surface: #181c27;
+    --surface2: #1e2333;
+    --border: #2a3050;
+    --accent: #4f7cff;
+    --accent2: #7c5cfc;
+    --text: #e8ecf4;
+    --text2: #8b92a8;
+    --text3: #555d78;
+    --success: #3ecf8e;
+    --warning: #f5a623;
+    --danger: #ff5c5c;
+    --radius: 10px;
+  }
+
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+
+  body {
+    background: var(--bg);
+    color: var(--text);
+    font-family: 'Noto Sans KR', sans-serif;
+    font-size: 14px;
+    line-height: 1.6;
+    min-height: 100vh;
+  }
+
+  /* ── Layout ── */
+  .app { display: flex; flex-direction: column; min-height: 100vh; }
+
+  header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 16px 28px;
+    border-bottom: 1px solid var(--border);
+    background: var(--surface);
+    position: sticky; top: 0; z-index: 100;
+  }
+
+  .logo {
+    display: flex; align-items: center; gap: 10px;
+    font-size: 15px; font-weight: 700; letter-spacing: -0.3px;
+  }
+  .logo-icon {
+    width: 30px; height: 30px;
+    background: linear-gradient(135deg, var(--accent), var(--accent2));
+    border-radius: 8px;
+    display: flex; align-items: center; justify-content: center;
+    font-size: 15px;
+  }
+
+  .header-right { display: flex; align-items: center; gap: 12px; }
+
+  .api-input-wrap {
+    display: flex; align-items: center; gap: 8px;
+  }
+  .api-input-wrap label { font-size: 12px; color: var(--text2); white-space: nowrap; }
+  .api-input-wrap input {
+    background: var(--bg);
+    border: 1px solid var(--border);
+    color: var(--text);
+    padding: 6px 10px;
+    border-radius: 6px;
+    font-size: 12px;
+    font-family: 'JetBrains Mono', monospace;
+    width: 220px;
+  }
+  .api-input-wrap input:focus { outline: none; border-color: var(--accent); }
+
+  main {
+    display: grid;
+    grid-template-columns: 320px 1fr;
+    gap: 0;
+    flex: 1;
+  }
+
+  /* ── Sidebar ── */
+  .sidebar {
+    border-right: 1px solid var(--border);
+    background: var(--surface);
+    padding: 20px;
+    display: flex; flex-direction: column; gap: 20px;
+    overflow-y: auto;
+    height: calc(100vh - 61px);
+    position: sticky; top: 61px;
+  }
+
+  .section-label {
+    font-size: 11px; font-weight: 700;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+    color: var(--text3);
+    margin-bottom: 8px;
+  }
+
+  /* Upload area */
+  .upload-area {
+    border: 2px dashed var(--border);
+    border-radius: var(--radius);
+    padding: 28px 16px;
+    text-align: center;
+    cursor: pointer;
+    transition: all 0.2s;
+    position: relative;
+  }
+  .upload-area:hover, .upload-area.drag { border-color: var(--accent); background: rgba(79,124,255,0.05); }
+  .upload-area input { position: absolute; inset: 0; opacity: 0; cursor: pointer; }
+  .upload-icon { font-size: 28px; margin-bottom: 8px; }
+  .upload-text { font-size: 13px; color: var(--text2); }
+  .upload-text strong { color: var(--accent); }
+  .upload-hint { font-size: 11px; color: var(--text3); margin-top: 4px; }
+
+  /* File info */
+  .file-info {
+    background: var(--surface2);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    padding: 12px 14px;
+    display: none;
+  }
+  .file-info.show { display: block; }
+  .file-name { font-size: 13px; font-weight: 500; color: var(--text); word-break: break-all; }
+  .file-meta { font-size: 11px; color: var(--text3); margin-top: 3px; }
+  .page-preview { margin-top: 10px; display: flex; gap: 6px; flex-wrap: wrap; }
+  .page-thumb {
+    width: 48px; height: 60px;
+    border-radius: 4px;
+    border: 1px solid var(--border);
+    object-fit: cover;
+    cursor: pointer;
+    transition: border-color 0.15s;
+  }
+  .page-thumb:hover, .page-thumb.active { border-color: var(--accent); }
+
+  /* Subject select */
+  select {
+    width: 100%;
+    background: var(--bg);
+    border: 1px solid var(--border);
+    color: var(--text);
+    padding: 8px 10px;
+    border-radius: 6px;
+    font-size: 13px;
+    font-family: 'Noto Sans KR', sans-serif;
+    cursor: pointer;
+  }
+  select:focus { outline: none; border-color: var(--accent); }
+
+  /* Custom units input */
+  .units-area {
+    background: var(--bg);
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    padding: 8px 10px;
+    font-size: 12px;
+    color: var(--text);
+    width: 100%;
+    min-height: 80px;
+    resize: vertical;
+    font-family: 'Noto Sans KR', sans-serif;
+    line-height: 1.6;
+  }
+  .units-area:focus { outline: none; border-color: var(--accent); }
+  .units-hint { font-size: 11px; color: var(--text3); margin-top: 4px; }
+
+  /* Run button */
+  .btn-run {
+    width: 100%;
+    padding: 12px;
+    background: linear-gradient(135deg, var(--accent), var(--accent2));
+    color: #fff;
+    border: none;
+    border-radius: var(--radius);
+    font-size: 14px;
+    font-weight: 700;
+    font-family: 'Noto Sans KR', sans-serif;
+    cursor: pointer;
+    transition: opacity 0.2s, transform 0.1s;
+    display: flex; align-items: center; justify-content: center; gap: 8px;
+  }
+  .btn-run:hover:not(:disabled) { opacity: 0.9; }
+  .btn-run:active:not(:disabled) { transform: scale(0.99); }
+  .btn-run:disabled { opacity: 0.45; cursor: not-allowed; }
+
+  .btn-sm {
+    padding: 6px 12px;
+    background: var(--surface2);
+    color: var(--text2);
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    font-size: 12px;
+    font-family: 'Noto Sans KR', sans-serif;
+    cursor: pointer;
+    transition: background 0.15s, color 0.15s;
+  }
+  .btn-sm:hover { background: var(--border); color: var(--text); }
+
+  /* Progress */
+  .progress-wrap { display: none; }
+  .progress-wrap.show { display: block; }
+  .progress-label { font-size: 12px; color: var(--text2); margin-bottom: 6px; display: flex; justify-content: space-between; }
+  .progress-bar { height: 4px; background: var(--border); border-radius: 2px; overflow: hidden; }
+  .progress-fill { height: 100%; background: linear-gradient(90deg, var(--accent), var(--accent2)); border-radius: 2px; transition: width 0.4s ease; }
+  .progress-status { font-size: 11px; color: var(--text3); margin-top: 4px; }
+
+  /* ── Main content ── */
+  .content {
+    padding: 24px 28px;
+    overflow-y: auto;
+  }
+
+  /* Empty state */
+  .empty-state {
+    display: flex; flex-direction: column; align-items: center; justify-content: center;
+    height: 100%;
+    min-height: 400px;
+    color: var(--text3);
+    text-align: center;
+    gap: 12px;
+  }
+  .empty-icon { font-size: 48px; opacity: 0.4; }
+  .empty-title { font-size: 16px; color: var(--text2); font-weight: 500; }
+  .empty-desc { font-size: 13px; max-width: 300px; }
+
+  /* Result header */
+  .result-header {
+    display: flex; align-items: center; justify-content: space-between;
+    margin-bottom: 20px;
+    flex-wrap: wrap; gap: 10px;
+  }
+  .result-title { font-size: 18px; font-weight: 700; }
+  .result-meta { font-size: 13px; color: var(--text2); margin-top: 2px; }
+  .result-actions { display: flex; gap: 8px; }
+
+  /* Unit folders (accordion) */
+  .unit-folder {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    margin-bottom: 12px;
+    overflow: hidden;
+    animation: fadeIn 0.3s ease;
+  }
+  @keyframes fadeIn { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }
+
+  .unit-header {
+    display: flex; align-items: center; justify-content: space-between;
+    padding: 14px 18px;
+    cursor: pointer;
+    user-select: none;
+    transition: background 0.15s;
+  }
+  .unit-header:hover { background: var(--surface2); }
+
+  .unit-header-left { display: flex; align-items: center; gap: 10px; }
+  .unit-badge {
+    background: rgba(79,124,255,0.15);
+    color: var(--accent);
+    font-size: 11px;
+    font-weight: 700;
+    padding: 2px 8px;
+    border-radius: 20px;
+    border: 1px solid rgba(79,124,255,0.25);
+  }
+  .unit-name { font-size: 14px; font-weight: 500; }
+  .unit-count { font-size: 12px; color: var(--text3); }
+
+  .unit-arrow { color: var(--text3); transition: transform 0.2s; font-size: 12px; }
+  .unit-folder.open .unit-arrow { transform: rotate(90deg); }
+
+  .unit-body { display: none; border-top: 1px solid var(--border); }
+  .unit-folder.open .unit-body { display: block; }
+
+  /* Problem card */
+  .problem-list { padding: 10px; display: flex; flex-direction: column; gap: 8px; }
+
+  .problem-card {
+    background: var(--surface2);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 14px 16px;
+    display: flex; gap: 14px;
+    transition: border-color 0.15s;
+  }
+  .problem-card:hover { border-color: var(--accent); }
+
+  .problem-num {
+    min-width: 32px; height: 32px;
+    background: linear-gradient(135deg, var(--accent), var(--accent2));
+    border-radius: 6px;
+    display: flex; align-items: center; justify-content: center;
+    font-size: 13px; font-weight: 700; color: #fff;
+    flex-shrink: 0;
+  }
+  .problem-body { flex: 1; min-width: 0; }
+  .problem-content {
+    font-size: 13px; color: var(--text);
+    line-height: 1.7;
+    white-space: pre-wrap;
+    word-break: break-word;
+  }
+  .problem-tags { display: flex; gap: 6px; margin-top: 8px; flex-wrap: wrap; }
+  .tag {
+    font-size: 11px; padding: 2px 8px; border-radius: 20px;
+    font-weight: 500;
+  }
+  .tag-unit { background: rgba(62,207,142,0.12); color: var(--success); border: 1px solid rgba(62,207,142,0.2); }
+  .tag-conf { background: rgba(245,166,35,0.12); color: var(--warning); border: 1px solid rgba(245,166,35,0.2); }
+
+  /* Error */
+  .error-box {
+    background: rgba(255,92,92,0.08);
+    border: 1px solid rgba(255,92,92,0.25);
+    border-radius: var(--radius);
+    padding: 14px 16px;
+    font-size: 13px; color: var(--danger);
+    display: none;
+  }
+  .error-box.show { display: block; }
+
+  /* Stats row */
+  .stats-row {
+    display: flex; gap: 12px; margin-bottom: 20px; flex-wrap: wrap;
+  }
+  .stat-card {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 12px 16px;
+    flex: 1; min-width: 100px;
+  }
+  .stat-num { font-size: 22px; font-weight: 700; color: var(--accent); }
+  .stat-label { font-size: 11px; color: var(--text3); margin-top: 2px; }
+
+  /* Unclassified */
+  .unclassified-badge { background: rgba(255,92,92,0.12); color: var(--danger); border: 1px solid rgba(255,92,92,0.2); }
+
+  /* Scrollbar */
+  ::-webkit-scrollbar { width: 6px; }
+  ::-webkit-scrollbar-track { background: transparent; }
+  ::-webkit-scrollbar-thumb { background: var(--border); border-radius: 3px; }
+
+  /* Spinner */
+  @keyframes spin { to { transform: rotate(360deg); } }
+  .spinner { width: 16px; height: 16px; border: 2px solid rgba(255,255,255,0.3); border-top-color: #fff; border-radius: 50%; animation: spin 0.7s linear infinite; }
+</style>
+</head>
+<body>
+<div class="app">
+
+  <!-- Header -->
+  <header>
+    <div class="logo">
+      <div class="logo-icon">📋</div>
+      시험지 분류기
+    </div>
+    <div class="header-right">
+      <div class="api-input-wrap">
+        <label>Gemini API Key</label>
+        <input type="password" id="apiKey" placeholder="AIza..." autocomplete="off">
+      </div>
+    </div>
+  </header>
+
+  <main>
+    <!-- Sidebar -->
+    <aside class="sidebar">
+
+      <!-- Upload -->
+      <div>
+        <div class="section-label">시험지 업로드</div>
+        <div class="upload-area" id="uploadArea">
+          <input type="file" id="fileInput" accept=".pdf">
+          <div class="upload-icon">📄</div>
+          <div class="upload-text"><strong>PDF 파일 선택</strong> 또는 드래그</div>
+          <div class="upload-hint">스캔 이미지 PDF 지원</div>
+        </div>
+        <div class="file-info" id="fileInfo">
+          <div class="file-name" id="fileName"></div>
+          <div class="file-meta" id="fileMeta"></div>
+          <div class="page-preview" id="pagePreview"></div>
+        </div>
+      </div>
+
+      <!-- Subject -->
+      <div>
+        <div class="section-label">과목 선택</div>
+        <select id="subjectSelect" onchange="onSubjectChange()">
+          <option value="physics1">물리학1</option>
+          <option value="physics2">물리학2</option>
+          <option value="math1">수학1</option>
+          <option value="math2">수학2</option>
+          <option value="calculus">미적분</option>
+          <option value="chemistry1">화학1</option>
+          <option value="biology1">생명과학1</option>
+          <option value="earth">지구과학1</option>
+          <option value="custom">직접 입력</option>
+        </select>
+      </div>
+
+      <!-- Units -->
+      <div>
+        <div class="section-label">소단원 목록</div>
+        <textarea class="units-area" id="unitsArea" rows="6" placeholder="소단원명을 한 줄씩 입력하세요"></textarea>
+        <div class="units-hint">줄바꿈으로 구분 · AI가 각 문제를 이 목록으로 분류해요</div>
+      </div>
+
+      <!-- Error -->
+      <div class="error-box" id="errorBox"></div>
+
+      <!-- Progress -->
+      <div class="progress-wrap" id="progressWrap">
+        <div class="progress-label">
+          <span id="progressLabel">분석 중...</span>
+          <span id="progressPct">0%</span>
+        </div>
+        <div class="progress-bar"><div class="progress-fill" id="progressFill" style="width:0%"></div></div>
+        <div class="progress-status" id="progressStatus"></div>
+      </div>
+
+      <!-- Run -->
+      <button class="btn-run" id="btnRun" onclick="runClassify()" disabled>
+        <span id="btnLabel">✨ 분류 시작</span>
+      </button>
+
+    </aside>
+
+    <!-- Main content -->
+    <div class="content" id="mainContent">
+      <div class="empty-state" id="emptyState">
+        <div class="empty-icon">🗂️</div>
+        <div class="empty-title">시험지를 업로드해주세요</div>
+        <div class="empty-desc">PDF를 올리고 과목을 선택하면<br>AI가 문제를 소단원별로 자동 분류해요</div>
+      </div>
+      <div id="resultArea" style="display:none"></div>
+    </div>
+  </main>
+
+</div>
+
+<script>
+pdfjsLib.GlobalWorkerOptions.workerSrc = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js';
+
+// ── 과목별 소단원 데이터 ──
+const SUBJECT_UNITS = {
+  physics1: `[힘과 에너지] 힘의 평형과 돌림힘\n[힘과 에너지] 뉴턴 운동 법칙\n[힘과 에너지] 운동량과 충격량\n[힘과 에너지] 일과 운동 에너지\n[힘과 에너지] 역학적 에너지 보존\n[힘과 에너지] 열과 에너지 전환\n[힘과 에너지] 열역학 법칙과 열기관\n[전기와 자기] 전기장과 전위\n[전기와 자기] 전기 에너지와 전류\n[전기와 자기] 자기장\n[전기와 자기] 전자기 유도\n[전기와 자기] 전자기파\n[빛과 물질] 파동의 성질\n[빛과 물질] 빛의 굴절과 전반사\n[빛과 물질] 빛의 간섭과 회절\n[빛과 물질] 특수 상대성 이론\n[빛과 물질] 질량-에너지 동등성\n[빛과 물질] 물질의 이중성\n[빛과 물질] 에너지 준위와 스펙트럼\n[빛과 물질] 반도체와 다이오드`,
+  physics2: `운동학\n뉴턴의 법칙\n원운동과 만유인력\n일-에너지 정리\n열역학 법칙\n전기장\n자기장과 전자기 유도\n빛의 파동성과 입자성`,
+  math1: `지수와 로그\n수열\n수열의 극한\n삼각함수`,
+  math2: `함수의 극한과 연속\n다항함수의 미분\n다항함수의 적분`,
+  calculus: `수열의 극한\n급수\n함수의 극한\n미분법\n적분법`,
+  chemistry1: `물질의 세 가지 상태\n원자의 구조\n주기율표\n화학 결합\n분자의 구조\n산화 환원 반응\n산과 염기`,
+  biology1: `세포의 구조와 기능\n세포 분열\n유전자와 DNA\n멘델의 유전 법칙\n사람의 유전\n생태계와 환경`,
+  earth: `지구의 구조\n판 구조론\n대기와 해양\n태양계\n별과 우주`,
+  custom: '',
+};
+
+let pdfDoc = null;
+let pageImages = []; // base64 strings per page
+
+// ── Subject change ──
+function onSubjectChange() {
+  const val = document.getElementById('subjectSelect').value;
+  const ta = document.getElementById('unitsArea');
+  if (val !== 'custom') ta.value = SUBJECT_UNITS[val];
+  else ta.value = '';
+  ta.readOnly = (val !== 'custom');
+}
+onSubjectChange();
+
+// ── File upload ──
+const fileInput = document.getElementById('fileInput');
+const uploadArea = document.getElementById('uploadArea');
+
+uploadArea.addEventListener('dragover', e => { e.preventDefault(); uploadArea.classList.add('drag'); });
+uploadArea.addEventListener('dragleave', () => uploadArea.classList.remove('drag'));
+uploadArea.addEventListener('drop', e => {
+  e.preventDefault(); uploadArea.classList.remove('drag');
+  const f = e.dataTransfer.files[0];
+  if (f) handleFile(f);
+});
+fileInput.addEventListener('change', () => { if (fileInput.files[0]) handleFile(fileInput.files[0]); });
+
+async function handleFile(file) {
+  if (!file.name.endsWith('.pdf')) { showError('PDF 파일만 지원해요.'); return; }
+  hideError();
+  pageImages = [];
+
+  document.getElementById('fileName').textContent = file.name;
+  document.getElementById('fileMeta').textContent = `${(file.size/1024/1024).toFixed(1)} MB`;
+  document.getElementById('fileInfo').classList.add('show');
+  document.getElementById('pagePreview').innerHTML = '';
+
+  setProgress(true, 'PDF 로딩 중...', 0);
+
+  const buf = await file.arrayBuffer();
+  pdfDoc = await pdfjsLib.getDocument({data: buf}).promise;
+  const total = pdfDoc.numPages;
+
+  document.getElementById('fileMeta').textContent += ` · ${total}페이지`;
+
+  for (let i = 1; i <= total; i++) {
+    setProgress(true, `페이지 변환 중 (${i}/${total})`, Math.round(i/total*100));
+    const b64 = await renderPage(i);
+    pageImages.push(b64);
+
+    // thumbnail
+    const img = document.createElement('img');
+    img.className = 'page-thumb';
+    img.src = 'data:image/jpeg;base64,' + b64;
+    img.title = `${i}페이지`;
+    document.getElementById('pagePreview').appendChild(img);
+  }
+
+  setProgress(false);
+  document.getElementById('btnRun').disabled = false;
+}
+
+async function renderPage(pageNum) {
+  const page = await pdfDoc.getPage(pageNum);
+  const viewport = page.getViewport({scale: 2.0});
+  const canvas = document.createElement('canvas');
+  canvas.width = viewport.width;
+  canvas.height = viewport.height;
+  const ctx = canvas.getContext('2d');
+  await page.render({canvasContext: ctx, viewport}).promise;
+  return canvas.toDataURL('image/jpeg', 0.82).split(',')[1];
+}
+
+// ── Classify ──
+async function runClassify() {
+  const apiKey = document.getElementById('apiKey').value.trim();
+  if (!apiKey) { showError('Gemini API 키를 입력해주세요.'); return; }
+  if (!pageImages.length) { showError('PDF를 먼저 업로드해주세요.'); return; }
+
+  const unitsRaw = document.getElementById('unitsArea').value.trim();
+  const units = unitsRaw.split('\n').map(u => u.trim()).filter(Boolean);
+  if (!units.length) { showError('소단원 목록을 입력해주세요.'); return; }
+
+  const subjectLabel = document.getElementById('subjectSelect').options[document.getElementById('subjectSelect').selectedIndex].text;
+
+  hideError();
+  setRunning(true);
+  document.getElementById('resultArea').style.display = 'none';
+  document.getElementById('emptyState').style.display = 'none';
+
+  try {
+    // Build content parts: all page images + instruction
+    const parts = [];
+
+    for (let i = 0; i < pageImages.length; i++) {
+      setProgress(true, `페이지 ${i+1}/${pageImages.length} 준비 중...`, Math.round((i+1)/pageImages.length*50));
+      parts.push({
+        inline_data: {
+          mime_type: 'image/jpeg',
+          data: pageImages[i]
+        }
+      });
+    }
+
+    parts.push({
+      text: `위 이미지는 ${subjectLabel} 시험지입니다. (총 ${pageImages.length}페이지)
+
+다음 소단원 목록을 기준으로 시험지의 모든 문제를 분류해주세요:
+${units.map((u,i) => `${i+1}. ${u}`).join('\n')}
+
+지시사항:
+- 각 문제 번호와 문제 내용을 파악하세요 (문제 내용은 핵심만 50자 이내로 요약)
+- 문제가 가장 잘 해당하는 소단원을 위 목록에서 선택하세요
+- 위 목록에 해당하지 않으면 unit 필드를 "기타"로 설정하세요
+- 반드시 아래 JSON 형식만 반환하고 다른 설명은 절대 붙이지 마세요
+
+[
+  {"num": 1, "content": "문제 핵심 요약", "unit": "소단원명"},
+  {"num": 2, "content": "문제 핵심 요약", "unit": "소단원명"}
+]`
+    });
+
+    setProgress(true, 'Gemini AI 분석 중...', 60);
+
+    const res = await fetch(
+      `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash-preview-05-20:generateContent?key=${apiKey}`,
+      {
+        method: 'POST',
+        headers: {'Content-Type': 'application/json'},
+        body: JSON.stringify({
+          contents: [{role: 'user', parts}],
+          generationConfig: {
+            temperature: 0.1,
+            maxOutputTokens: 8192,
+          }
+        })
+      }
+    );
+
+    setProgress(true, '결과 처리 중...', 90);
+
+    if (!res.ok) {
+      const err = await res.json();
+      throw new Error(err.error?.message || `API 오류 (${res.status})`);
+    }
+
+    const data = await res.json();
+    const rawText = data.candidates?.[0]?.content?.parts?.[0]?.text || '';
+
+    // Parse JSON
+    const jsonMatch = rawText.match(/\[[\s\S]*\]/);
+    if (!jsonMatch) throw new Error('AI 응답에서 JSON을 찾을 수 없어요. 다시 시도해주세요.');
+
+    const problems = JSON.parse(jsonMatch[0]);
+    setProgress(false);
+    renderResult(problems, units, subjectLabel);
+
+  } catch (e) {
+    setProgress(false);
+    showError('오류: ' + e.message);
+    document.getElementById('emptyState').style.display = 'flex';
+  } finally {
+    setRunning(false);
+  }
+}
+
+// ── Render result ──
+function renderResult(problems, units, subjectLabel) {
+  // Group by unit
+  const grouped = {};
+  for (const p of problems) {
+    const key = p.unit || '기타';
+    if (!grouped[key]) grouped[key] = [];
+    grouped[key].push(p);
+  }
+
+  // Sort: units order first, then 기타
+  const orderedKeys = [...units.filter(u => grouped[u]), ...Object.keys(grouped).filter(k => !units.includes(k))];
+
+  const totalUnits = orderedKeys.length;
+  const etcCount = (grouped['기타'] || []).length;
+
+  let html = `
+    <div class="result-header">
+      <div>
+        <div class="result-title">📂 분류 결과</div>
+        <div class="result-meta">${subjectLabel} · 총 ${problems.length}문제 · ${totalUnits}개 단원</div>
+      </div>
+      <div class="result-actions">
+        <button class="btn-sm" onclick="exportJSON()">JSON 저장</button>
+        <button class="btn-sm" onclick="window.print()">인쇄</button>
+        <button class="btn-sm" onclick="toggleAll(true)">모두 열기</button>
+        <button class="btn-sm" onclick="toggleAll(false)">모두 닫기</button>
+      </div>
+    </div>
+    <div class="stats-row">
+      <div class="stat-card"><div class="stat-num">${problems.length}</div><div class="stat-label">총 문제 수</div></div>
+      <div class="stat-card"><div class="stat-num">${totalUnits}</div><div class="stat-label">분류된 단원</div></div>
+      ${etcCount > 0 ? `<div class="stat-card"><div class="stat-num" style="color:var(--danger)">${etcCount}</div><div class="stat-label">미분류 문제</div></div>` : ''}
+    </div>
+  `;
+
+  for (const key of orderedKeys) {
+    const items = grouped[key];
+    const isEtc = key === '기타';
+    html += `
+      <div class="unit-folder open" id="folder-${encodeKey(key)}">
+        <div class="unit-header" onclick="toggleFolder('${encodeKey(key)}')">
+          <div class="unit-header-left">
+            <span class="unit-badge ${isEtc ? 'unclassified-badge' : ''}">
+              ${isEtc ? '기타' : units.indexOf(key) + 1 + '단원'}
+            </span>
+            <span class="unit-name">${key}</span>
+          </div>
+          <div style="display:flex;align-items:center;gap:8px">
+            <span class="unit-count">${items.length}문제</span>
+            <span class="unit-arrow">▶</span>
+          </div>
+        </div>
+        <div class="unit-body">
+          <div class="problem-list">
+            ${items.map(p => `
+              <div class="problem-card">
+                <div class="problem-num">${p.num}</div>
+                <div class="problem-body">
+                  <div class="problem-content">${escHtml(p.content)}</div>
+                  <div class="problem-tags">
+                    <span class="tag tag-unit">${escHtml(p.unit)}</span>
+                  </div>
+                </div>
+              </div>
+            `).join('')}
+          </div>
+        </div>
+      </div>
+    `;
+  }
+
+  const area = document.getElementById('resultArea');
+  area.innerHTML = html;
+  area.style.display = 'block';
+
+  // save for export
+  window._lastProblems = problems;
+  window._lastSubject = subjectLabel;
+}
+
+function encodeKey(k) { return k.replace(/[^a-zA-Z0-9가-힣]/g, '_'); }
+function escHtml(s) { return String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;'); }
+
+function toggleFolder(id) {
+  const el = document.getElementById('folder-' + id);
+  if (el) el.classList.toggle('open');
+}
+
+function toggleAll(open) {
+  document.querySelectorAll('.unit-folder').forEach(el => {
+    if (open) el.classList.add('open');
+    else el.classList.remove('open');
+  });
+}
+
+function exportJSON() {
+  if (!window._lastProblems) return;
+  const blob = new Blob([JSON.stringify({subject: window._lastSubject, problems: window._lastProblems}, null, 2)], {type:'application/json'});
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob);
+  a.download = `분류결과_${window._lastSubject}_${new Date().toLocaleDateString('ko')}.json`;
+  a.click();
+}
+
+// ── UI helpers ──
+function setRunning(on) {
+  const btn = document.getElementById('btnRun');
+  const label = document.getElementById('btnLabel');
+  btn.disabled = on;
+  label.innerHTML = on ? '<div class="spinner"></div> 분석 중...' : '✨ 분류 시작';
+}
+
+function setProgress(show, text='', pct=0) {
+  const wrap = document.getElementById('progressWrap');
+  wrap.classList.toggle('show', show);
+  if (show) {
+    document.getElementById('progressLabel').textContent = text;
+    document.getElementById('progressPct').textContent = pct + '%';
+    document.getElementById('progressFill').style.width = pct + '%';
+  }
+}
+
+function showError(msg) {
+  const box = document.getElementById('errorBox');
+  box.textContent = msg;
+  box.classList.add('show');
+}
+function hideError() {
+  document.getElementById('errorBox').classList.remove('show');
+}
+</script>
+</body>
+</html>
